@@ -343,7 +343,14 @@ class ExperimentManager:
             else False
         )
         if self.config.loss_function.bond_length_loss_weight > 0 or cryo_log_bond:
-            loss_functions.append(BondLengthLossFunction(self.model_manager.atom_array, self.device))
+            loss_functions.append(
+                BondLengthLossFunction(self.model_manager.atom_array, self.device, 
+                                       include_collision=getattr(
+                                           self.config.loss_function, 
+                                           "bond_collision_enabled", True
+                                           )
+                                       )
+                )
             weights.append(self.config.loss_function.bond_length_loss_weight)
 
         return MultiLossFunction(
@@ -412,6 +419,32 @@ class ExperimentManager:
 
     def run_full_diffusion_process(self, latents):
         structures = latents.clone()
+        
+        from contextlib import contextmanager
+        from time import perf_counter
+        
+        timing_devices = getattr(self.model_manager, "_denoising_devices", [structures.device])
+        timing_devices = [torch.device(device) for device in timing_devices]
+        
+        def synchronize_devices():
+            for device in timing_devices:
+                if device.type == "cuda":
+                    torch.cuda.synchronize(device)
+                    
+        @contextmanager
+        def measure_stage(name):
+            if not profile_step:
+                yield
+                return
+            
+            synchronize_devices()
+            started = perf_counter()
+            try:
+                yield
+            finally:
+                synchronize_devices()
+                timings[name] = perf_counter() - started
+                
 
         interactive_progress = sys.stderr.isatty()
         N = self.config.model_manager.diffusion_N
@@ -436,6 +469,13 @@ class ExperimentManager:
         guidance_direction, wandb_log = None, None
         start_guidance_from = self.config.general.denoiser_time_index
         for (step, i) in zip(steps_generator, schedule):
+            profile_step = step < 3 or (step + 1) % 20 == 0
+            timings = {}
+            
+            if profile_step:
+                synchronize_devices()
+                step_started = perf_counter()
+                
             if self.config.general.apply_diffusion_guidance and i > start_guidance_from:      
                 structures.requires_grad = True
 
@@ -443,7 +483,10 @@ class ExperimentManager:
                 raise ValueError(f"Nonfinite sampling coordinates before denoising: "
                                  f"step={step + 1}, diffusion_index={i}")
             
-            x_0_hat = self.model_manager.get_x_0_hat_from_x_noisy(structures, start_index=i, inplace_safe=False)
+            with measure_stage("denoising_forward_s"):
+                x_0_hat = self.model_manager.get_x_0_hat_from_x_noisy(
+                    structures, start_index=i, inplace_safe=False
+                    )
             
             if not torch.isfinite(x_0_hat).all().item():
                 raise ValueError(f"Nonfinite denoiser output: "
@@ -457,7 +500,12 @@ class ExperimentManager:
             if self.config.general.apply_diffusion_guidance and i > start_guidance_from:
                 wandb_log = {}
                 if i != (self.config.model_manager.diffusion_N - 1):
-                    loss_value, losses, new_x_0_hat = self.loss_function(x_0_hat, i / (self.config.model_manager.diffusion_N - 1), structures=structures, i=i, step=step)
+                    with measure_stage("loss_forward_s"):
+                        loss_value, losses, new_x_0_hat = self.loss_function(
+                            x_0_hat, 
+                            i / (self.config.model_manager.diffusion_N - 1), 
+                            structures=structures, i=i, step=step
+                            )
                     wandb_log = self.loss_function.wandb_log(x_0_hat)
                     if new_x_0_hat is not None:
                         wandb_log = self.loss_function.wandb_log(new_x_0_hat)
@@ -494,8 +542,9 @@ class ExperimentManager:
                                 "pre_ensemble_mode": pre_loss.ensemble_mode,
                                 })
                     
-                    # backward pass used for guidance    
-                    loss_value.backward()
+                    with measure_stage("backward_s"):
+                        # backward pass used for guidance    
+                        loss_value.backward()
                     
                     if audit is not None:
                         gradient = structures.grad
@@ -550,6 +599,21 @@ class ExperimentManager:
                 )
             if wandb_log is not None and self.config.wandb.login_key is not None:
                 wandb.log(wandb_log)
+                
+                if profile_step:
+                    synchronize_devices()
+                    total_seconds = perf_counter() - step_started
+                    
+                    timings["other_s"] = max(0.0, total_seconds - sum(timings.values()))
+                    timings["total_s"] = total_seconds
+                    
+                    record = {"step": int(step + 1), "diffusion_index": int(i), **timings}
+                    
+                    print("[step timing] " + json.dumps(record), flush=True)
+                    
+                    with open(os.path.join(self.experiment_save_dir, "step_timings.jsonl"), "a") as handle:
+                        handle.write(json.dumps(record) + "\n")
+                    
         return structures
 
     def run(self):

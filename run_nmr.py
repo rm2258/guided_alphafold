@@ -175,6 +175,8 @@ def main():
                         help="Set the number of diffusion sampling steps.")
     parser.add_argument("--bond-length-loss-weight", type=float, default=None, 
                         help="Set the weight of the combined bond-length/collision penalty.")
+    parser.add_argument("--bond-length-only", action="store_true", 
+                        help="Exclude collision calculations from the bond-length loss component.")
     args = parser.parse_args()
     
     if args.diffusion_steps is not None and args.diffusion_steps < 2:
@@ -263,6 +265,8 @@ def main():
 
     # Loading the config file and merging it with the arguments
     config = load_config(config_file_path)
+    if args.bond_length_only:
+        config.loss_function.bond_collision_enabled = False
     if args.diffusion_steps is not None:
         config.model_manager.diffusion_N = args.diffusion_steps
     

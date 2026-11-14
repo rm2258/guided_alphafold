@@ -7,10 +7,11 @@ from .abstract_loss_funciton import AbstractLossFunction
 from biotite.structure import connect_via_residue_names
 
 class BondLengthLossFunction(AbstractLossFunction):
-    def __init__(self, atom_array_object, device, collision_chunk_size=64):
+    def __init__(self, atom_array_object, device, collision_chunk_size=64, include_collision=True):
         self._device = device
         self._atom_array_object = atom_array_object
         self._collision_chunk_size = int(collision_chunk_size)
+        self.include_collision = include_collision
         
         if self._collision_chunk_size < 1:
             raise ValueError("collision_chunk_size must be positive.")
@@ -112,13 +113,16 @@ class BondLengthLossFunction(AbstractLossFunction):
     
     def get_bond_loss(self, atom_locations):
         bond_loss = self.bond_length_loss(atom_locations)
-        collision_loss = self.collision_loss(atom_locations)
+
+        if self.include_collision:        
+            collision_loss = self.collision_loss(atom_locations)
+        else:
+            collision_loss = atom_locations.new_zeros(())
         
         self._last_bond_length_loss = bond_loss.detach().item()
         self._last_collision_loss = collision_loss.detach().item()
         
-        loss_values = bond_loss + collision_loss
-        return loss_values 
+        return bond_loss + collision_loss
     
     def __call__(self, x_0_hat, time, structures=None, i=None, step=None):
         return self.get_bond_loss(x_0_hat), None
