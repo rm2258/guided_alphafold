@@ -600,19 +600,19 @@ class ExperimentManager:
             if wandb_log is not None and self.config.wandb.login_key is not None:
                 wandb.log(wandb_log)
                 
-                if profile_step:
-                    synchronize_devices()
-                    total_seconds = perf_counter() - step_started
-                    
-                    timings["other_s"] = max(0.0, total_seconds - sum(timings.values()))
-                    timings["total_s"] = total_seconds
-                    
-                    record = {"step": int(step + 1), "diffusion_index": int(i), **timings}
-                    
-                    print("[step timing] " + json.dumps(record), flush=True)
-                    
-                    with open(os.path.join(self.experiment_save_dir, "step_timings.jsonl"), "a") as handle:
-                        handle.write(json.dumps(record) + "\n")
+            if profile_step:
+                synchronize_devices()
+                total_seconds = perf_counter() - step_started
+                
+                timings["other_s"] = max(0.0, total_seconds - sum(timings.values()))
+                timings["total_s"] = total_seconds
+                
+                record = {"step": int(step + 1), "diffusion_index": int(i), **timings}
+                
+                print("[step timing] " + json.dumps(record), flush=True)
+                
+                with open(os.path.join(self.experiment_save_dir, "step_timings.jsonl"), "a") as handle:
+                    handle.write(json.dumps(record) + "\n")
                     
         return structures
 
