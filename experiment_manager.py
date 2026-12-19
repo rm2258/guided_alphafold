@@ -336,12 +336,13 @@ class ExperimentManager:
             violation_loss = ViolationLossFunction(protein_atom_array)
             loss_functions.append(AtomSubsetLoss(violation_loss, protein_indices))
             weights.append(self.config.loss_function.violation_loss_weight)
-        cryoesp_cfg = getattr(self.config.loss_function, "cryoesp_loss_function", None)
+        cryoesp_cfg = getattr(self.config.loss_function, 
+                              "cryoesp_loss_function", None)
         cryo_log_bond = (
-            bool(getattr(cryoesp_cfg, "log_bond_length_loss", False))
-            if cryoesp_cfg is not None
-            else False
-        )
+            "cryoesp" in self.config.loss_function.loss_function_type
+            and cryoesp_cfg is not None 
+            and bool(getattr(cryoesp_cfg, "log_bond_length_loss", False))
+            )
         if self.config.loss_function.bond_length_loss_weight > 0 or cryo_log_bond:
             loss_functions.append(
                 BondLengthLossFunction(self.model_manager.atom_array, self.device, 
