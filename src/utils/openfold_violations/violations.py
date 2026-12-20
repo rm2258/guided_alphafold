@@ -14,28 +14,41 @@ residue_map = {
 }
 
 def get_atom14_positions(atom_array, atom_coords):
+    """Map one protein chain's coordinates into the atom14 layout"""
     # Get unique residues
     residues = np.unique(atom_array.res_id)
     res_id_to_name = {atom.res_id: atom.res_name for atom in atom_array}
-    num_res = len(residues)
-
-    # Initialize atom14 positions tensor (batch, num_res, 14, 3)
-    atom14_positions = torch.full((atom_coords.shape[0], num_res, 14, 3), 0, dtype=atom_coords.dtype, device=atom_coords.device)
-
-    # Map residue IDs to atom14 positions
-    for res_idx, res_id in enumerate(residues):
-        res_name = res_id_to_name[res_id]
-        atom14_names = residue_constants.restype_name_to_atom14_names[res_name]
-        atom14_names = [name for name in atom14_names if name]
-
-        for atom_idx, atom_name in enumerate(atom14_names):
-            # Find matching atoms
-            mask = (atom_array.atom_name == atom_name) & (atom_array.res_id == res_id)
-            if mask.sum() > 0:
-                temp = torch.zeros_like(atom14_positions)
-                temp[:, res_idx, atom_idx] = atom_coords[:,mask].squeeze(1)
-                atom14_positions =  atom14_positions + temp
-    return atom14_positions
+    
+    atom_lookup = {}
+    for index, (res_id, atom_name) in enumerate(zip(atom_array.res_id, atom_array.atom_name)):
+        key = (int(res_id), str(atom_name))
+        if key in atom_lookup:
+            raise ValueError("Atom14 mapping requires one chain with unique "
+                             f"residue/atom identifiers; duplicate {key}.")
+        atom_lookup[key] = index
+        
+    source_indices = []
+    target_indices = []
+    
+    for res_index, res_id in enumerate(residues):
+        names = residue_constants.restype_name_to_atom14_names[res_id_to_name[res_id]]
+        
+        for atom_index, atom_name in enumerate(names):
+            if not atom_name:
+                continue
+            
+            source = atom_lookup.get((int(res_id), atom_name))
+            if source is not None:
+                source_indices.append(source)
+                target_indices.append(res_index * 14 + atom_index)
+                
+    source_indices = torch.tensor(source_indices, dtype=torch.long, device=atom_coords.device)
+    target_indices = torch.tensor(target_indices, dtype=torch.long, device=atom_coords.device)
+    
+    positions = atom_coords.new_zeros((atom_coords.shape[0], len(residues) * 14, 3))
+    positions = positions.index_copy(1, target_indices, atom_coords.index_select(1, source_indices))
+    
+    return positions.reshape(atom_coords.shape[0], len(residues), 14, 3)
 
 def openfold_violation_loss(
     violations: Dict[str, torch.Tensor],

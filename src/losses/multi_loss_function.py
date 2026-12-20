@@ -1,6 +1,8 @@
 from .abstract_loss_funciton import AbstractLossFunction
 from typing import List, Optional
 import torch.nn.functional as F
+import torch
+from time import perf_counter
 
 class MultiLossFunction(AbstractLossFunction):
     def __init__(self, loss_functions: List[AbstractLossFunction], weights: Optional[List[float]] = None, normalize_losses_by_main_loss: bool = False):
@@ -22,9 +24,6 @@ class MultiLossFunction(AbstractLossFunction):
         return wandb_log
     
     def __call__(self, x_0_hat, time, structures=None, i=None, step=None):
-        import torch
-        from time import perf_counter
-        
         profile = step is not None and (step < 3 or (step + 1) % 20 == 0)
         
         def synchronize():
