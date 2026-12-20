@@ -22,7 +22,37 @@ class MultiLossFunction(AbstractLossFunction):
         return wandb_log
     
     def __call__(self, x_0_hat, time, structures=None, i=None, step=None):
-        loss_function_values = [loss_function(x_0_hat, time, structures=structures, i=i, step=step) for loss_function in self.loss_functions]
+        import torch
+        from time import perf_counter
+        
+        profile = step is not None and (step < 3 or (step + 1) % 20 == 0)
+        
+        def synchronize():
+            if x_0_hat.is_cuda:
+                torch.cuda.synchronize(x_0_hat.device)
+        
+        loss_function_values = []
+        
+        for index, loss_function in enumerate(self.loss_functions):
+            if profile:
+                synchronize()
+                started = perf_counter()
+            
+            result = loss_function(x_0_hat, time, structures=structures, i=i, step=step)
+            loss_function_values.append(result)
+            
+            if profile:
+                synchronize()
+                elapsed = perf_counter() - started
+                
+                underlying = getattr(loss_function, "loss", loss_function)
+                label = type(underlying).__name__
+                weight = self.weights[index] if self.weights is not None else None
+                
+                print(f"[loss timing] step={step + 1} "
+                      f"component={index}:{label} "
+                      f"weight={weight} seconds={elapsed:.6f}", flush=True)
+                
         losses = [v[0] for v in loss_function_values]
         # the first weight is not taken into account. only the rest of the weights since the first is the main loss...!
 
