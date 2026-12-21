@@ -177,6 +177,8 @@ def main():
                         help="Set the weight of the combined bond-length/collision penalty.")
     parser.add_argument("--bond-length-only", action="store_true", 
                         help="Exclude collision calculations from the bond-length loss component.")
+    parser.add_argument("--disable-guidance", action="store_true", 
+                        help="Run diffusion sampling without experimental or structural guidance.")
     args = parser.parse_args()
     
     if args.diffusion_steps is not None and args.diffusion_steps < 2:
@@ -265,6 +267,8 @@ def main():
 
     # Loading the config file and merging it with the arguments
     config = load_config(config_file_path)
+    if args.disable_guidance:
+        config.general.apply_diffusion_guidance = False
     if args.bond_length_only:
         config.loss_function.bond_collision_enabled = False
     if args.diffusion_steps is not None:
