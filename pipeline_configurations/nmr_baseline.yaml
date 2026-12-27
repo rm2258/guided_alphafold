@@ -55,6 +55,15 @@ loss_function:
   violation_loss_weight: 1.0
   bond_length_loss_weight: 0.0
   normalize_losses_by_main_loss: false
+  ligand_bond_weight: 1.0
+  ligand_angle_wieght: 1.0
+  ligand_attachment_weight: 1.0
+
+  ligand_bond_tolerance_A: 0.1
+  ligand_angle_tolerance_deg: 10.0
+  ligand_attachment_tolerance_A: 0.2
+
+  normalize_losses_by_main_loss: false
 
   rmsd_loss_function:
     reference_files: ["nmr_pipeline_inputs/pdbs/6f3k.pdb"]

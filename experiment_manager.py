@@ -24,6 +24,8 @@ from src.utils.run_receipts import (
 from src.losses import * 
 from src.losses.abstract_loss_funciton import AbstractLossFunction
 from src.losses.pre_loss_function import PRELossFunction, BondRestraintLoss, NMRWithPRELoss
+from src.losses.bond_length_loss_function import LigandGeometryLossFunction
+
 
 class AtomSubsetLoss(AbstractLossFunction):
     """
@@ -354,6 +356,49 @@ class ExperimentManager:
                 )
             weights.append(self.config.loss_function.bond_length_loss_weight)
 
+        self.ligand_geometry_loss = None
+        geometry_config = self.config.loss_function
+        
+        geometry_weights = {"bond_weight": float(getattr(geometry_config, "ligand_bond_weight", 0.0)), 
+                            "angle_weight": float(getattr(geometry_config, "ligand_angle_weight", 0.0)),
+                            "attachment_weight": float(getattr(geometry_config, "ligand_attachment_weight", 0.0))}
+        
+        if any(not np.isfinite(weight) or weight < 0 for weight in geometry_weights.values()):
+            raise ValueError("Ligand geometry weights must be finite and nonnegative.")
+            
+        ligand_mask = self.model_manager.ligand_atom_mask.detach().cpu().numpy()
+        
+        if ligand_mask.any() and any(weight > 0 for weight in geometry_weights.values()):
+            if getattr(geometry_config, "normalize_losses_by_main_loss", False):
+                raise ValueError("Use normalize_losses_by_main_loss: false "
+                                 "with ligand geometry.")
+                
+            excluded_pairs = set()
+            csv_bonds = getattr(self.nmr_loss_function, "bond_loss", None)
+            
+            if csv_bonds is not None and csv_bonds.has_restraints and csv_bonds.scale > 0:
+                excluded_pairs = {tuple(sorted((int(first[1]), int(second[1]))))
+                                  for first, second in csv_bonds.endpoints}
+            
+            self.ligand_geometry_loss = LigandGeometryLossFunction(
+                self.model_manager.atom_array, ligand_mask=ligand_mask,
+                protein_mask=protein_mask.detach().cpu().numpy(),
+                device=self.device, excluded_attachment_pairs=excluded_pairs,
+                **geometry_weights, 
+                bond_tolerance_A=getattr(geometry_config, "ligand_bond_tolerance_A", 0.1),
+                angle_tolerance_deg=getattr(geometry_config, "ligand_angle_tolerance_deg", 10.0),
+                attachment_tolerance_A=getattr(geometry_config, "ligand_attachment_tolerance_A", 0.2)
+                )
+            
+            loss_function.append(self.ligand_geometry_loss)
+            
+            # Individual weights are applied here
+            weights.append(1.0)
+            
+            print("[ligand geometry] " + json.dumps({**self.ligand_geometry_loss.counts, 
+                                                     **geometry_weights}),
+                  flush=True)
+
         return MultiLossFunction(
             loss_functions, weights, 
             normalize_losses_by_main_loss=getattr(self.config.loss_function, "normalize_losses_by_main_loss", False)
@@ -623,6 +668,17 @@ class ExperimentManager:
             self.receipt_ledger.record_tensor("initial_latents", latents, stage_index=0)
 
         structures = self.run_full_diffusion_process(latents)
+        
+        if self.ligand_geometry_loss is not None:
+            report_directory = os.path.join(self.experiment_save_dir, "restraint_reports")
+            os.makedirs(report_directory, exist_ok=True)
+            
+            geometry_report = self.ligand_geometry_loss.geometry_report(structures)
+            
+            geometry_report.to_csv(os.path.join(report_directory, "ligand_geometry_summary.csv"), index=False)
+            
+            print("Final ligand geometry report:")
+            print(geometry_report.to_string(index=False))
         
         if self.nmr_loss_function is not None:
             reports = self.nmr_loss_function.distance_restraint_reports(structures, tolerance_A=0.0)
