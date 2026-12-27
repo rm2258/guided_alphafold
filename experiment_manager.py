@@ -390,7 +390,7 @@ class ExperimentManager:
                 attachment_tolerance_A=getattr(geometry_config, "ligand_attachment_tolerance_A", 0.2)
                 )
             
-            loss_function.append(self.ligand_geometry_loss)
+            loss_functions.append(self.ligand_geometry_loss)
             
             # Individual weights are applied here
             weights.append(1.0)
