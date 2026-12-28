@@ -193,7 +193,7 @@ class LigandGeometryLossFunction(AbstractLossFunction):
                 internal.append((a, b))
                 adjacency.setdefault(a, set()).add(b)
                 adjacency.setdefault(b, set()).add(a)
-            elif (ligand[a] and protein[b]) or (protein[a] and ligand[b]):
+            elif ligand[a] or ligand[b]:
                 if (a, b) not in excluded:
                     attachments.append((a, b))
         
@@ -268,12 +268,13 @@ class LigandGeometryLossFunction(AbstractLossFunction):
         self.attachment_targets = floats(attachment_targets)
         self.last_terms = {}
         
+        internal_pair_set = {tuple(map(int, pair)) for pair in internal}
         self.counts = {"ligand_bonds": len(internal), "ligand_angles": len(angles), 
                        "automatic_attachments": len(attachments), 
                        "attachments_overridden_by_csv": sum(pair in excluded 
                                                             for pair in pairs 
-                                                            if ((ligand[pair[0]] and protein[pair[1]]) 
-                                                                or (protein[pair[0]] and ligand[pair[1]])
+                                                            if ((ligand[pair[0]] or ligand[pair[1]]) 
+                                                                and pair not in internal_pair_set
                                                                 )
                                                             )
                        }

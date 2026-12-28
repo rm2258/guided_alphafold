@@ -359,9 +359,9 @@ class ExperimentManager:
         self.ligand_geometry_loss = None
         geometry_config = self.config.loss_function
         
-        geometry_weights = {"bond_weight": float(getattr(geometry_config, "ligand_bond_weight", 0.0)), 
-                            "angle_weight": float(getattr(geometry_config, "ligand_angle_weight", 0.0)),
-                            "attachment_weight": float(getattr(geometry_config, "ligand_attachment_weight", 0.0))}
+        geometry_weights = {"bond_weight": float(getattr(geometry_config, "ligand_intra_bond_weight", 0.0)), 
+                            "angle_weight": float(getattr(geometry_config, "ligand_intra_angle_weight", 0.0)),
+                            "attachment_weight": float(getattr(geometry_config, "ligand_covalent_bond_weight", 0.0))}
         
         if any(not np.isfinite(weight) or weight < 0 for weight in geometry_weights.values()):
             raise ValueError("Ligand geometry weights must be finite and nonnegative.")
@@ -385,9 +385,9 @@ class ExperimentManager:
                 protein_mask=protein_mask.detach().cpu().numpy(),
                 device=self.device, excluded_attachment_pairs=excluded_pairs,
                 **geometry_weights, 
-                bond_tolerance_A=getattr(geometry_config, "ligand_bond_tolerance_A", 0.1),
-                angle_tolerance_deg=getattr(geometry_config, "ligand_angle_tolerance_deg", 10.0),
-                attachment_tolerance_A=getattr(geometry_config, "ligand_attachment_tolerance_A", 0.2)
+                bond_tolerance_A=getattr(geometry_config, "ligand_intra_bond_tolerance_A", 0.1),
+                angle_tolerance_deg=getattr(geometry_config, "ligand_intra_angle_tolerance_deg", 10.0),
+                attachment_tolerance_A=getattr(geometry_config, "ligand_covalent_bond_tolerance_A", 0.2)
                 )
             
             loss_functions.append(self.ligand_geometry_loss)
@@ -395,8 +395,10 @@ class ExperimentManager:
             # Individual weights are applied here
             weights.append(1.0)
             
-            print("[ligand geometry] " + json.dumps({**self.ligand_geometry_loss.counts, 
-                                                     **geometry_weights}),
+            print("[ligand geometry] " + json.dumps({**self.ligand_geometry_loss.counts,
+                                                     "ligand_intra_bond_weight": geometry_weights["bond_weight"],
+                                                     "ligand_intra_angle_weight": geometry_weights["angle_weight"],
+                                                     "ligand_covalent_bond_weight": geometry_weights["attachment_weight"]}),
                   flush=True)
 
         return MultiLossFunction(

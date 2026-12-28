@@ -179,6 +179,13 @@ def main():
                         help="Exclude collision calculations from the bond-length loss component.")
     parser.add_argument("--disable-guidance", action="store_true", 
                         help="Run diffusion sampling without experimental or structural guidance.")
+    parser.add_argument("--ligand-intra-bond-weight", type=float, default=None, 
+                        help="Override the internal ligand bond-length penalty weight.")
+    parser.add_argument("--ligand-intra-angle-weight", type=float, default=None, 
+                        help="Override the internal ligand angle penalty weight.")
+    parser.add_argument("--ligand-covalent-bond-weight", type=float, default=None,
+                        help="Override the automatic protein-ligand covalent bond penalty weight.")
+    
     args = parser.parse_args()
     
     if args.diffusion_steps is not None and args.diffusion_steps < 2:
@@ -232,7 +239,7 @@ def main():
             "--reference_pdb only applies to custom mode; in PDB ID mode the deposited "
             "structure is fetched automatically."
         )
-
+        
     # Validate the chain specification before any file or network access, so a bad flag
     # combination fails immediately rather than behind a download or a missing-file error.
     if sequences is not None:
@@ -316,6 +323,13 @@ def main():
     if not Path(config.model_manager.model_checkpoint_path).exists():
         raise FileNotFoundError(f"NMR-AF3) Model weights not found: {config.model_manager.model_checkpoint_path}\n"
                 "Provide it with --model_weights_path or set AF3_MODEL_WEIGHTS.")
+
+    for setting in ("ligand_intra_bond_weight", "ligand_intra_angle_weight", "ligand_covalent_bond_weight"):
+        value = getattr(args, setting)
+        if value is not None:
+            setattr(config.loss_function, setting, value)
+    
+    print("Effective guidance enabled:", config.general.apply_diffusion_guidance, flush=True)
 
     config.general.denoising_devices = args.denoising_devices
     # Seeding the experiment (unchanged baseline reproducibility)
