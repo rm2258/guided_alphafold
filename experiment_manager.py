@@ -401,6 +401,20 @@ class ExperimentManager:
                                                      "ligand_covalent_bond_weight": geometry_weights["attachment_weight"]}),
                   flush=True)
 
+        protein_bond_weight = float(getattr(self.config.loss_function, "protein_bond_weight", 0.0))
+        if not np.isfinite(protein_bond_weight) or protein_bond_weight < 0:
+            raise ValueError("protein_bond_weight must be finite and nonnegative.")
+            
+        if protein_bond_weight > 0:
+            protein_bond_loss = BondLengthLossFunction(protein_atom_array, self.device, include_collision=False)
+            
+            loss_functions.append(AtomSubsetLoss(protein_bond_loss, protein_indices))
+            weights.append(protein_bond_weight)
+            
+            print("[protein geometry] "
+                  f"protein_bond_weight={protein_bond_weight}; "
+                  "additional collision penalty disabled", flush=True)
+        
         return MultiLossFunction(
             loss_functions, weights, 
             normalize_losses_by_main_loss=getattr(self.config.loss_function, "normalize_losses_by_main_loss", False)

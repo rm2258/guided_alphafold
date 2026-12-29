@@ -185,6 +185,9 @@ def main():
                         help="Override the internal ligand angle penalty weight.")
     parser.add_argument("--ligand-covalent-bond-weight", type=float, default=None,
                         help="Override the automatic protein-ligand covalent bond penalty weight.")
+    parser.add_argument("--protein-bond-weight", type=float, default=None, 
+                        help=("Override the protein-only covalent bond-length penalty weight. "
+                              "Zero to disable it and if omitted then default value from the config is used."))
     
     args = parser.parse_args()
     
@@ -330,6 +333,9 @@ def main():
             setattr(config.loss_function, setting, value)
     
     print("Effective guidance enabled:", config.general.apply_diffusion_guidance, flush=True)
+
+    if args.protein_bond_weigth is not None:
+        config.loss_function.protein_bond_weight = args.protein_bond_weight
 
     config.general.denoising_devices = args.denoising_devices
     # Seeding the experiment (unchanged baseline reproducibility)
