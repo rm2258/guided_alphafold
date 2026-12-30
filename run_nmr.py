@@ -334,7 +334,7 @@ def main():
     
     print("Effective guidance enabled:", config.general.apply_diffusion_guidance, flush=True)
 
-    if args.protein_bond_weigth is not None:
+    if args.protein_bond_weight is not None:
         config.loss_function.protein_bond_weight = args.protein_bond_weight
 
     config.general.denoising_devices = args.denoising_devices
